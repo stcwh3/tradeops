@@ -1,59 +1,103 @@
-# tradeops: a miniature trading-operations stack
+# tradeops
 
-A small, working version of the day-to-day tooling around an algorithmic trading system:
-a bot that places orders on a paper account, a SQL record of everything it does, monitoring
-and alerting, nightly reconciliation, and runbooks for what breaks.
+**A working trading-operations stack in Python and SQL.** An automated strategy trades every
+weekday on an Alpaca paper account, and around it sits the tooling an operations desk relies on:
+safe order placement, a complete SQL audit trail, daily reporting, monitoring, reconciliation, and
+a written record of every incident.
 
-The strategy is a stand-in. **The project is the operations layer around it.**
+The strategy is deliberately simple. **The project is the operations layer around it:** knowing
+exactly what the system did, catching it when it is wrong, and recovering cleanly.
 
-## Quick start
+## Status (as of 2026-12-09)
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+| Area | State |
+|---|---|
+| Automated paper trading on Alpaca | **Live** since 2026-12-09 |
+| Idempotent orders and pre-trade limits | **Done**, covered by tests |
+| SQL audit trail (orders, fills, positions, events) | **Done** |
+| Daily ops report (`report.py`) | **Done** |
+| Scheduled weekday runs | In progress |
+| Risk monitoring and alerting | Planned |
+| Nightly reconciliation against the broker | Planned |
+| Failure drills and runbooks | Planned |
 
-python test_bot.py            # 6 tests, no network needed
-python bot.py --mock          # offline dry run against the MockBroker
+Incidents so far: **1**, resolved. See [INCIDENTS.md](INCIDENTS.md).
 
-cp .env.example .env          # add Alpaca PAPER keys
-python bot.py                 # real paper orders (market hours only; --force to override)
+## How a run works
+
+```mermaid
+flowchart LR
+    A[Scheduler<br/>weekdays 9:45 ET] --> B[bot.py]
+    B -->|1. snapshot account and positions| D[(SQLite)]
+    B -->|2. compute target orders| S[strategy.py]
+    B -->|3. pre-trade check| G{Over notional limit?}
+    G -->|yes| X[Block and log]
+    G -->|no| R[Record intent<br/>pending_submit]
+    R --> D
+    R --> P[Submit to Alpaca paper]
+    P -->|status and fills| D
+    D --> Rep[report.py<br/>daily ops report]
 ```
 
-Inspect what happened:
+## Design decisions
+
+- **Idempotent orders.** Each order ID is `<date>-<symbol>-<side>`. A second run on the same day
+  cannot send the same order twice, whether the cause is a double-fired schedule or a manual re-run.
+- **Intent is recorded before an order is sent.** A crash between "sent" and "saved" leaves a
+  `pending_submit` row that the next sync resolves with the broker, so there is never an order at the
+  broker that the system does not know about.
+- **Pre-trade guard.** Any order above `MAX_ORDER_NOTIONAL` is blocked and logged, not sent.
+- **Failures are recorded, not swallowed.** A broker outage marks each affected order `error`, writes an
+  ERROR event and lets the run finish, so the record shows exactly what failed.
+- **Everything lands in SQL.** Incidents are reconstructed with queries rather than by searching logs.
+- **Test and production are isolated.** Mock runs use their own database (see INC-1).
+
+## Known gaps
+
+Listed on purpose; each is scheduled for the failure-drill phase.
+
+- An order marked `error` might actually be live at the broker if the connection dropped after the
+  broker accepted it. The sync treats `error` as final, so it is never re-checked. Fix: treat `error`
+  as "unknown" and confirm with the broker on the next sync.
+- A re-run after an outage will not retry `error` orders, because the duplicate check sees their IDs.
+- No alerting yet: an outage is only visible in the logs and the daily report.
+
+## Quick start (macOS, Python 3.9+)
 
 ```bash
-sqlite3 tradeops.db "select trade_date, symbol, side, qty, status, filled_avg_price from orders order by id desc limit 20;"
-sqlite3 tradeops.db "select ts, level, message from events order by id desc limit 20;"
+python3 -m venv .venv
+source .venv/bin/activate
+pip3 install -r requirements.txt
+
+python3 test_bot.py          # 6 tests, no network or keys needed
+python3 bot.py --mock        # offline dry run against the mock broker
+
+cp .env.example .env         # add Alpaca PAPER keys
+python3 bot.py               # live paper orders (market hours; --force to override)
+python3 report.py            # daily ops report
 ```
 
 ## Layout
 
 | File | Purpose |
 |---|---|
-| `bot.py` | One run = one invocation (cron-friendly). Idempotent order placement, pre-trade guard, order sync |
+| `bot.py` | One run per invocation (scheduler-friendly): idempotent orders, pre-trade guard, order sync |
 | `broker.py` | `AlpacaBroker` (paper) and `MockBroker` (offline, with failure injection via `MOCK_FAIL`) |
-| `strategy.py` | Stand-in rotating-basket strategy that creates daily order flow |
-| `db.py`, `schema.sql` | SQLite layer: orders, account/position snapshots, events, alerts |
-| `test_bot.py` | Idempotency, pre-trade guard, rejection and outage handling |
+| `strategy.py` | Stand-in rotating basket that generates daily buys and sells |
+| `db.py`, `schema.sql` | SQLite layer: orders, account and position snapshots, events, alerts |
+| `report.py` | Daily ops report: orders by status, fill rate, book rebuilt from fills, warnings |
+| `run_daily.sh` | Scheduled entry point: run, wait for fills, sync, report to a dated log |
+| `test_bot.py` | Tests for idempotency, the pre-trade guard, rejections and broker outages |
+| `INCIDENTS.md` | Postmortems for every incident |
 
-## Design decisions
+## Roadmap
 
-- **Idempotent orders.** `client_order_id = <date>-<symbol>-<side>`; re-running a day cannot double-trade.
-- **Intent is recorded before the order is sent.** A crash mid-submit leaves a `pending_submit` row that the next sync resolves.
-- **Pre-trade guard.** Orders above `MAX_ORDER_NOTIONAL` are blocked and logged, not sent.
-- **Everything in SQL.** Incidents are reconstructed with queries, not log-grepping.
-
-## Roadmap (10 days)
-
-- [ ] Day 1: repo, schema, bot placing paper orders
-- [ ] Day 2: scheduled daily run, order sync verified on live paper fills
-- [ ] Day 3: deploy to a Linux VM (cron/systemd), start the uptime clock; risk monitor v1
-- [ ] Day 4-5: alerting (Slack/email), reconciliation against broker, corporate-action test
-- [ ] Day 6: market-data staleness checks, exchange calendar (Tokyo/Hong Kong sessions)
-- [ ] Day 7: Flask dashboard
-- [ ] Day 8-9: failure drills with runbooks and an incident log
-- [ ] Day 10: README polish, architecture diagram, submit
-
-## Runbooks and incidents
-
-_(added during the failure drills: `runbooks/` and `INCIDENTS.md`)_
+- [x] Bot placing paper orders, with SQL audit trail and tests
+- [x] Daily ops report
+- [ ] Scheduled weekday runs on an always-on Linux server
+- [ ] Risk monitor: gross exposure, per-name limits, order rate
+- [ ] Alerts plus a heartbeat for missed runs and stale data
+- [ ] Nightly reconciliation against the broker, including a stock-split test
+- [ ] Exchange calendars for Tokyo and Hong Kong sessions
+- [ ] Flask status dashboard
+- [ ] Failure drills with a runbook for each
