@@ -1,0 +1,9 @@
+.env
+*.db
+*.db-wal
+*.db-shm
+mock_state.json
+__pycache__/
+.venv/
+.pytest_cache/
+logs/
