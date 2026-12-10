@@ -9,4 +9,5 @@ LOG="logs/$(date +%Y-%m-%d).log"
   sleep 60
   .venv/bin/python3 bot.py --sync-only
   .venv/bin/python3 report.py
+  .venv/bin/python3 track_record.py
 } >> "$LOG" 2>&1

@@ -89,6 +89,7 @@ python3 report.py            # daily ops report
 | `db.py`, `schema.sql` | SQLite layer: orders, account and position snapshots, events, alerts |
 | `report.py` | Daily ops report: orders by status, fill rate, book rebuilt from fills, warnings |
 | `run_daily.sh` | Scheduled entry point: run, wait for fills, sync, report to a dated log |
+| `track_record.py` | Rewrites the README's track-record line from the database after each run |
 | `test_bot.py` | Tests for idempotency, the pre-trade guard, rejections and broker outages |
 | `INCIDENTS.md` | Postmortems for every incident |
 
