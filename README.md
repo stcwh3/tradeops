@@ -8,7 +8,7 @@ a written record of every incident.
 The strategy is deliberately simple. **The project is the operations layer around it:** knowing
 exactly what the system did, catching it when it is wrong, and recovering cleanly.
 
-## Status (as of 2026-12-09)
+## Status (as of 2026-12-10)
 
 | Area | State |
 |---|---|
@@ -16,10 +16,12 @@ exactly what the system did, catching it when it is wrong, and recovering cleanl
 | Idempotent orders and pre-trade limits | **Done**, covered by tests |
 | SQL audit trail (orders, fills, positions, events) | **Done** |
 | Daily ops report (`report.py`) | **Done** |
-| Scheduled weekday runs | In progress |
+| Scheduled weekday runs | **Running** on cron at 9:45 ET since 2026-12-10; moving to an always-on server next |
 | Risk monitoring and alerting | Planned |
 | Nightly reconciliation against the broker | Planned |
 | Failure drills and runbooks | Planned |
+
+**Track record:** 2 trading days, 5 orders (4 buys, 1 sell), 100% filled, 0 errors.
 
 Incidents so far: **1**, resolved. See [INCIDENTS.md](INCIDENTS.md).
 
@@ -94,7 +96,8 @@ python3 report.py            # daily ops report
 
 - [x] Bot placing paper orders, with SQL audit trail and tests
 - [x] Daily ops report
-- [ ] Scheduled weekday runs on an always-on Linux server
+- [x] Scheduled weekday runs (cron, 9:45 ET)
+- [ ] Move scheduled runs to an always-on Linux server
 - [ ] Risk monitor: gross exposure, per-name limits, order rate
 - [ ] Alerts plus a heartbeat for missed runs and stale data
 - [ ] Nightly reconciliation against the broker, including a stock-split test
