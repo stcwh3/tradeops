@@ -8,7 +8,7 @@ a written record of every incident.
 The strategy is deliberately simple. **The project is the operations layer around it:** knowing
 exactly what the system did, catching it when it is wrong, and recovering cleanly.
 
-## Status (as of 2026-12-10)
+## Status (as of 2026-12-11)
 
 | Area | State |
 |---|---|
@@ -16,12 +16,12 @@ exactly what the system did, catching it when it is wrong, and recovering cleanl
 | Idempotent orders and pre-trade limits | **Done**, covered by tests |
 | SQL audit trail (orders, fills, positions, events) | **Done** |
 | Daily ops report (`report.py`) | **Done** |
-| Scheduled weekday runs | **Running** on cron at 9:45 ET since 2026-12-10; moving to an always-on server next |
+| Scheduled weekday runs | **Running** on an always-on Linux server (cron, 9:45 ET) from 2026-12-14; on a Mac 2026-12-10 to 12-11 |
 | Risk monitoring and alerting | Planned |
 | Nightly reconciliation against the broker | Planned |
 | Failure drills and runbooks | Planned |
 
-**Track record:** 2 trading days, 5 orders (4 buys, 1 sell), 100% filled, 0 errors.
+**Track record:** 3 trading days, 7 orders (5 buys, 2 sells), 100% filled, 0 errors.
 
 Incidents so far: **1**, resolved. See [INCIDENTS.md](INCIDENTS.md).
 
@@ -53,6 +53,22 @@ flowchart LR
   ERROR event and lets the run finish, so the record shows exactly what failed.
 - **Everything lands in SQL.** Incidents are reconstructed with queries rather than by searching logs.
 - **Test and production are isolated.** Mock runs use their own database (see INC-1).
+
+## Deployment
+
+The bot runs on a small always-on Linux server (DigitalOcean, Ubuntu 24.04 LTS, New York region),
+so trading never depends on a laptop being awake.
+
+- **Least privilege.** The bot runs as an ordinary `trader` account, not root; root SSH login is
+  disabled.
+- **Locked down.** SSH key login only, and a firewall (`ufw`) that allows nothing but SSH in.
+- **Correct clock.** The server's timezone is America/New_York, so cron's 9:45 is New York time,
+  daylight saving included.
+- **Secrets stay on the box.** API keys live in `.env` with permissions `600` (owner-only), never in git.
+- **One runner.** The schedule was moved, not copied: the old machine's cron entry was removed so two
+  databases can never diverge.
+- **Code flows one way.** Changes are committed and pushed from a development machine, then `git pull`
+  on the server. Data flows back the other way with `pull_from_server.sh`.
 
 ## Known gaps
 
@@ -89,7 +105,8 @@ python3 report.py            # daily ops report
 | `db.py`, `schema.sql` | SQLite layer: orders, account and position snapshots, events, alerts |
 | `report.py` | Daily ops report: orders by status, fill rate, book rebuilt from fills, warnings |
 | `run_daily.sh` | Scheduled entry point: run, wait for fills, sync, report to a dated log |
-| `track_record.py` | Rewrites the README's track-record line from the database after each run |
+| `track_record.py` | Rewrites the README's track-record line from the database |
+| `pull_from_server.sh` | Copies the server's database and logs to your computer, then refreshes the report and track record |
 | `test_bot.py` | Tests for idempotency, the pre-trade guard, rejections and broker outages |
 | `INCIDENTS.md` | Postmortems for every incident |
 
@@ -98,7 +115,7 @@ python3 report.py            # daily ops report
 - [x] Bot placing paper orders, with SQL audit trail and tests
 - [x] Daily ops report
 - [x] Scheduled weekday runs (cron, 9:45 ET)
-- [ ] Move scheduled runs to an always-on Linux server
+- [x] Move scheduled runs to an always-on Linux server
 - [ ] Risk monitor: gross exposure, per-name limits, order rate
 - [ ] Alerts plus a heartbeat for missed runs and stale data
 - [ ] Nightly reconciliation against the broker, including a stock-split test

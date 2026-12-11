@@ -3,8 +3,9 @@
     python3 track_record.py          # update README.md in place
     python3 track_record.py --check  # print the line without changing anything
 
-run_daily.sh calls this after each run, so the README always matches the data.
-Committing the change is left to a person.
+pull_from_server.sh calls this after copying the server's database, so the README matches the
+data. It runs on your own computer, never on the server, so the server's copy of the repo stays
+clean and `git pull` there always works. Committing the change is left to a person.
 """
 import re
 import sqlite3
