@@ -5,7 +5,68 @@ detected, why it happened, what fixed it, and what stops it happening again.
 
 | # | Date | Severity | Summary | Status |
 |---|---|---|---|---|
+| 2 | 2026-12-14 | High (near miss) | Reconciliation silently ran against the mock broker instead of the real account | Resolved |
 | 1 | 2026-12-09 | Medium | Test data in the production database blocked the first live orders | Resolved |
+
+---
+
+## INC-2: Reconciliation silently ran against the mock broker instead of the real account
+
+**Date:** 2026-12-14 · **Severity:** High, near miss (caught before any result was relied on) · **Status:** Resolved
+
+### Summary
+The first manual run of the new reconciliation (`python3 recon.py`) did not check the real Alpaca
+account at all. With no API keys loaded, it fell back to the offline mock broker without saying so.
+It only failed because of an unrelated missing setting; had that setting existed, it would have
+reconciled the book against fake positions and could have reported "no breaks" for an account it
+never looked at.
+
+### Impact
+- No wrong result was produced or acted on: the run crashed before comparing anything.
+- The scheduled server runs were not affected: they use the project's own environment, where the keys load.
+- Exposure: any check that falls back to fake data gives false comfort, which is worse than no check.
+
+### Detection
+A traceback from the mock broker path (`MockBroker(config.MOCK_STATE_PATH)` -> `AttributeError`). A
+reconciliation of the live account should never reach mock-broker code, so the stack trace itself
+showed the wrong data source had been chosen.
+
+### Root cause
+Three things lined up:
+1. **Wrong environment.** The terminal was still in another project's virtual environment
+   (trade-lifecycle-tracker), which doesn't have `python-dotenv`, so `.env` was never read and the
+   API keys were empty.
+2. **Silent fallback.** `build_broker()` was written for the trading bot, where falling back to the
+   mock broker when keys are missing is a convenience for offline testing. `recon.py` and `risk.py`
+   reused it, inheriting a fallback that is unsafe for a control check.
+3. **Latent bug.** `config.py` had lost the `MOCK_STATE_PATH` setting, so mock mode was broken. This
+   is what turned a silent wrong answer into a visible crash.
+
+### Resolution
+1. `recon.py` and `risk.py` now **refuse to run without keys** instead of falling back. They stop with
+   "No Alpaca keys loaded. Run inside this project's .venv ... or pass --mock." Mock mode is now only
+   used when asked for explicitly.
+2. Restored `MOCK_STATE_PATH` in `config.py`, so explicit `--mock` runs work again.
+3. All 21 tests re-run and passing.
+4. Verified on the live account, from the correct environment, the same morning:
+
+   ```
+   Reconciliation: 4 symbols compared, 1 break(s), 1 unacknowledged
+     BLNK   BROKER_ONLY   ours        0  broker       45  diff      +45  [reverse_split on 2026-12-11: expected 45 -> 1 shares]
+   ```
+
+   Exactly one break: BLNK, bought by hand outside the bot, and explained automatically by the
+   corp-actions-monitor's prediction for its 1-for-30 reverse split.
+
+### Prevention and lessons
+- **Control checks must fail closed.** A risk or reconciliation check that can't reach its real data
+  source must stop loudly, never substitute other data.
+- **A convenience in one tool can be a hazard in another.** Shared helpers need a second look when
+  reused for a different purpose.
+- **Operator habit:** switch environments explicitly when changing projects (`deactivate`, then
+  `source .venv/bin/activate`), or call `.venv/bin/python3` directly.
+- **Follow-up:** print the data source (live account or mock) as the first line of every check's
+  output, so the wrong source is visible even when nothing crashes.
 
 ---
 

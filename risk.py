@@ -80,7 +80,12 @@ def main() -> None:
 
     from bot import build_broker
 
-    use_mock = args.mock or not (config.ALPACA_KEY and config.ALPACA_SECRET)
+    if not args.mock and not (config.ALPACA_KEY and config.ALPACA_SECRET):
+        # Never fall back to the mock broker here: checking risk or reconciling against fake
+        # positions would report "all clear" about an account it never looked at.
+        raise SystemExit("No Alpaca keys loaded. Run inside this project's .venv "
+                         "(source .venv/bin/activate) so .env is read, or pass --mock.")
+    use_mock = args.mock
     conn = db.connect(config.MOCK_DB_PATH if use_mock else config.DB_PATH)
     breaches = run(conn, build_broker(use_mock))
     print(f"Risk check: {len(breaches)} breach(es)")

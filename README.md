@@ -24,7 +24,7 @@ exactly what the system did, catching it when it is wrong, and recovering cleanl
 
 **Track record:** 4 trading days, 11 orders (7 buys, 4 sells), 100% filled, 0 errors.
 
-Incidents so far: **1**, resolved. See [INCIDENTS.md](INCIDENTS.md).
+Incidents so far: **2**, both resolved. See [INCIDENTS.md](INCIDENTS.md).
 
 ## How a run works
 

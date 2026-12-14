@@ -10,6 +10,7 @@ except ImportError:  # python-dotenv is optional
 
 DB_PATH = os.environ.get("TRADEOPS_DB", "tradeops.db")
 MOCK_DB_PATH = os.environ.get("TRADEOPS_MOCK_DB", "tradeops_mock.db")
+MOCK_STATE_PATH = os.environ.get("TRADEOPS_MOCK_STATE", "mock_state.json")
 
 ALPACA_KEY = os.environ.get("ALPACA_API_KEY", "")
 ALPACA_SECRET = os.environ.get("ALPACA_API_SECRET", "")
