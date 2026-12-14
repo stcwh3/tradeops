@@ -58,3 +58,36 @@ CREATE TABLE IF NOT EXISTS alerts (
     message      TEXT NOT NULL,
     resolved_at  TEXT
 );
+
+-- Nightly reconciliation: our book (rebuilt from our own fills) vs the broker's positions.
+CREATE TABLE IF NOT EXISTS recon_runs (
+    id          INTEGER PRIMARY KEY,
+    ts          TEXT NOT NULL,
+    recon_date  TEXT NOT NULL,
+    symbols     INTEGER NOT NULL,          -- symbols compared
+    breaks      INTEGER NOT NULL,          -- symbols that disagree
+    new_breaks  INTEGER NOT NULL           -- of those, not acknowledged before
+);
+
+CREATE TABLE IF NOT EXISTS recon_breaks (
+    id            INTEGER PRIMARY KEY,
+    run_id        INTEGER NOT NULL REFERENCES recon_runs(id),
+    recon_date    TEXT NOT NULL,
+    symbol        TEXT NOT NULL,
+    break_type    TEXT NOT NULL,           -- QTY_BREAK | BROKER_ONLY | INTERNAL_ONLY
+    internal_qty  REAL NOT NULL,
+    broker_qty    REAL NOT NULL,
+    diff          REAL NOT NULL,           -- broker minus internal
+    explanation   TEXT                     -- known cause, if one was found
+);
+
+-- Breaks a person has looked at and accepted, e.g. a position bought by hand outside the bot.
+-- An acknowledged break stays in every report but no longer raises an alert.
+CREATE TABLE IF NOT EXISTS recon_acks (
+    symbol        TEXT NOT NULL,
+    break_type    TEXT NOT NULL,
+    broker_qty    REAL NOT NULL,           -- the ack covers this exact quantity only
+    note          TEXT NOT NULL,
+    acked_at      TEXT NOT NULL,
+    PRIMARY KEY (symbol, break_type, broker_qty)
+);

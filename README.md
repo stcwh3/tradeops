@@ -19,10 +19,10 @@ exactly what the system did, catching it when it is wrong, and recovering cleanl
 | Scheduled weekday runs | **Running** on an always-on Linux server (cron, 9:45 ET) from 2026-12-14; on a Mac 2026-12-10 to 12-11 |
 | Post-trade risk checks (exposure, per-name, order rate, drawdown, unknown positions) | **Done**, covered by tests |
 | Alerts to phone, plus a heartbeat for missed runs | **Done**, covered by tests |
-| Nightly reconciliation against the broker | Planned |
+| Nightly reconciliation against the broker | **Done**, covered by tests; runs at 16:30 ET |
 | Failure drills and runbooks | Planned |
 
-**Track record:** 3 trading days, 7 orders (5 buys, 2 sells), 100% filled, 0 errors.
+**Track record:** 4 trading days, 11 orders (7 buys, 4 sells), 100% filled, 0 errors.
 
 Incidents so far: **1**, resolved. See [INCIDENTS.md](INCIDENTS.md).
 
@@ -54,6 +54,12 @@ flowchart LR
   check then compares the whole book with its limits: gross exposure, size per name, orders per day,
   daily drawdown, and any position the strategy doesn't own. Limits sit above normal trading, so an
   alert means something is wrong, not that the strategy traded.
+- **Reconciliation explains, not just lists.** Each night our book, rebuilt from our own fills, is
+  compared with the broker's positions. Every break is classified (`QTY_BREAK`, `BROKER_ONLY`,
+  `INTERNAL_ONLY`) and checked against known causes: a corporate action predicted by
+  [corp-actions-monitor](https://github.com/stcwh3/corp-actions-monitor), or an acknowledgment a person
+  recorded. Only unexplained breaks alert. An acknowledgment covers one exact quantity, so if the
+  position changes, it alerts again.
 - **Silence is an alert.** A heartbeat at 10:15 ET raises a critical alert if no run completed. A
   crashed bot, a reboot or cron never firing all look the same: nothing happens. Only an active
   check notices nothing.
@@ -118,9 +124,11 @@ python3 report.py            # daily ops report
 | `pull_from_server.sh` | Copies the server's database and logs to your computer, then refreshes the report and track record |
 | `risk.py` | Post-trade risk checks against the limits in `config.py`; raises alerts |
 | `alerts.py` | Stores alerts in SQL and pushes them to a phone (ntfy.sh); one per rule per day |
+| `recon.py` | Nightly reconciliation: our book (from our fills) vs the broker's positions; classifies, explains and acknowledges breaks |
 | `heartbeat.py` | Raises a critical alert if no run completed by 10:15 ET on a weekday |
 | `test_bot.py` | Tests for idempotency, the pre-trade guard, rejections and broker outages |
 | `test_risk.py` | Tests for every risk rule, alert de-duplication and the heartbeat |
+| `test_recon.py` | Tests for break types, acknowledgments and corporate-action explanations |
 | `INCIDENTS.md` | Postmortems for every incident |
 
 ## Roadmap
@@ -131,7 +139,7 @@ python3 report.py            # daily ops report
 - [x] Move scheduled runs to an always-on Linux server
 - [x] Risk monitor: gross exposure, per-name limits, order rate, drawdown
 - [x] Alerts plus a heartbeat for missed runs
-- [ ] Nightly reconciliation against the broker, including a stock-split test
+- [x] Nightly reconciliation against the broker, explaining breaks with corporate-action predictions
 - [ ] Exchange calendars for Tokyo and Hong Kong sessions
 - [ ] Flask status dashboard
 - [ ] Failure drills with a runbook for each

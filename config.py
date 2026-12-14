@@ -37,3 +37,7 @@ HEARTBEAT_DEADLINE = "10:15"       # New York time
 # Alert delivery. ntfy.sh pushes a notification to your phone with no account; pick a long,
 # hard-to-guess topic name, since anyone who knows it can read it. Leave empty to only log alerts.
 NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "")
+
+# Reconciliation: corp-actions-monitor's database, used to explain breaks caused by corporate actions.
+# Optional; reconciliation runs without it (e.g. on the server, where the monitor isn't installed).
+CORP_ACTIONS_DB = os.environ.get("CORP_ACTIONS_DB", "../corp-actions-monitor/corp_actions.db")
