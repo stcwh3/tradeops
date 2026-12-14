@@ -8,7 +8,7 @@ a written record of every incident.
 The strategy is deliberately simple. **The project is the operations layer around it:** knowing
 exactly what the system did, catching it when it is wrong, and recovering cleanly.
 
-## Status (as of 2026-12-11)
+## Status (as of 2026-12-14)
 
 | Area | State |
 |---|---|
@@ -17,7 +17,8 @@ exactly what the system did, catching it when it is wrong, and recovering cleanl
 | SQL audit trail (orders, fills, positions, events) | **Done** |
 | Daily ops report (`report.py`) | **Done** |
 | Scheduled weekday runs | **Running** on an always-on Linux server (cron, 9:45 ET) from 2026-12-14; on a Mac 2026-12-10 to 12-11 |
-| Risk monitoring and alerting | Planned |
+| Post-trade risk checks (exposure, per-name, order rate, drawdown, unknown positions) | **Done**, covered by tests |
+| Alerts to phone, plus a heartbeat for missed runs | **Done**, covered by tests |
 | Nightly reconciliation against the broker | Planned |
 | Failure drills and runbooks | Planned |
 
@@ -49,6 +50,15 @@ flowchart LR
   `pending_submit` row that the next sync resolves with the broker, so there is never an order at the
   broker that the system does not know about.
 - **Pre-trade guard.** Any order above `MAX_ORDER_NOTIONAL` is blocked and logged, not sent.
+- **Two layers of risk control.** A pre-trade guard blocks any single oversized order; a post-trade
+  check then compares the whole book with its limits: gross exposure, size per name, orders per day,
+  daily drawdown, and any position the strategy doesn't own. Limits sit above normal trading, so an
+  alert means something is wrong, not that the strategy traded.
+- **Silence is an alert.** A heartbeat at 10:15 ET raises a critical alert if no run completed. A
+  crashed bot, a reboot or cron never firing all look the same: nothing happens. Only an active
+  check notices nothing.
+- **Alerts don't spam.** Each rule and message alerts once per day, and a failed phone push never
+  breaks the run that raised it.
 - **Failures are recorded, not swallowed.** A broker outage marks each affected order `error`, writes an
   ERROR event and lets the run finish, so the record shows exactly what failed.
 - **Everything lands in SQL.** Incidents are reconstructed with queries rather than by searching logs.
@@ -78,7 +88,6 @@ Listed on purpose; each is scheduled for the failure-drill phase.
   broker accepted it. The sync treats `error` as final, so it is never re-checked. Fix: treat `error`
   as "unknown" and confirm with the broker on the next sync.
 - A re-run after an outage will not retry `error` orders, because the duplicate check sees their IDs.
-- No alerting yet: an outage is only visible in the logs and the daily report.
 
 ## Quick start (macOS, Python 3.9+)
 
@@ -107,7 +116,11 @@ python3 report.py            # daily ops report
 | `run_daily.sh` | Scheduled entry point: run, wait for fills, sync, report to a dated log |
 | `track_record.py` | Rewrites the README's track-record line from the database |
 | `pull_from_server.sh` | Copies the server's database and logs to your computer, then refreshes the report and track record |
+| `risk.py` | Post-trade risk checks against the limits in `config.py`; raises alerts |
+| `alerts.py` | Stores alerts in SQL and pushes them to a phone (ntfy.sh); one per rule per day |
+| `heartbeat.py` | Raises a critical alert if no run completed by 10:15 ET on a weekday |
 | `test_bot.py` | Tests for idempotency, the pre-trade guard, rejections and broker outages |
+| `test_risk.py` | Tests for every risk rule, alert de-duplication and the heartbeat |
 | `INCIDENTS.md` | Postmortems for every incident |
 
 ## Roadmap
@@ -116,8 +129,8 @@ python3 report.py            # daily ops report
 - [x] Daily ops report
 - [x] Scheduled weekday runs (cron, 9:45 ET)
 - [x] Move scheduled runs to an always-on Linux server
-- [ ] Risk monitor: gross exposure, per-name limits, order rate
-- [ ] Alerts plus a heartbeat for missed runs and stale data
+- [x] Risk monitor: gross exposure, per-name limits, order rate, drawdown
+- [x] Alerts plus a heartbeat for missed runs
 - [ ] Nightly reconciliation against the broker, including a stock-split test
 - [ ] Exchange calendars for Tokyo and Hong Kong sessions
 - [ ] Flask status dashboard

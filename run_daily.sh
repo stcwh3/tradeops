@@ -8,5 +8,6 @@ LOG="logs/$(date +%Y-%m-%d).log"
   .venv/bin/python3 bot.py
   sleep 60
   .venv/bin/python3 bot.py --sync-only
+  .venv/bin/python3 risk.py
   .venv/bin/python3 report.py
 } >> "$LOG" 2>&1
