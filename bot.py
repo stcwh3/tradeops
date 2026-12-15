@@ -28,18 +28,49 @@ log = logging.getLogger("bot")
 
 
 def sync_orders(broker, conn) -> int:
-    """Refresh every non-terminal order from the broker. Returns the number updated."""
+    """Refresh every non-final order from the broker, including ones marked "error".
+
+    An "error" order may really be live: the broker can accept an order and the reply can still be
+    lost. So each one is looked up by its id. If the broker has it, its real status is recorded.
+    If the broker confirms it never received it, it becomes "not_sent" and the next run may retry.
+    """
     updated = 0
     for row in db.open_orders(conn):
         cid = row["client_order_id"]
         try:
-            res = broker.get_order(cid)
-        except Exception as exc:  # order unknown to broker, network error, etc.
+            res = broker.find_order(cid)
+        except Exception as exc:  # network error: leave it for the next sync
             db.log_event(conn, "bot", "WARNING", f"sync failed for {cid}: {exc}")
             continue
+        if res is None:
+            if row["status"] in ("error", "pending_submit"):
+                db.mark_order_status(conn, cid, "not_sent")
+                db.log_event(conn, "bot", "WARNING", f"{cid} confirmed not at broker; marked not_sent (safe to retry)")
+                updated += 1
+            continue
+        if row["status"] == "error":
+            db.log_event(conn, "bot", "WARNING", f"{cid} was marked error but is live at broker: {res['status']}")
         db.update_order_from_broker(conn, cid, res)
         updated += 1
     return updated
+
+
+def next_order_id(conn, base: str) -> str | None:
+    """The id to use for this order today, or None if it was already handled.
+
+    The first attempt uses the base id. Only an attempt the broker confirmed it never received
+    ("not_sent") may be retried, under a new id (<base>-r1, -r2, ...), so a retry can never
+    duplicate an order the broker actually has.
+    """
+    cid, n = base, 0
+    while True:
+        row = db.get_order(conn, cid)
+        if row is None:
+            return cid
+        if row["status"] != "not_sent":
+            return None
+        n += 1
+        cid = f"{base}-r{n}"
 
 
 def run_once(broker, conn, today: date | None = None, force: bool = False) -> dict:
@@ -62,11 +93,11 @@ def run_once(broker, conn, today: date | None = None, force: bool = False) -> di
     )
 
     for symbol, side, qty in strategy.plan_orders(targets, current):
-        cid = f"{today.isoformat()}-{symbol}-{side}"
-
-        if db.get_order(conn, cid):
+        base = f"{today.isoformat()}-{symbol}-{side}"
+        cid = next_order_id(conn, base)
+        if cid is None:
             summary["skipped_duplicate"] += 1
-            db.log_event(conn, "bot", "INFO", f"duplicate skipped: {cid}")
+            db.log_event(conn, "bot", "INFO", f"duplicate skipped: {base}")
             continue
 
         notional = qty * prices[symbol]

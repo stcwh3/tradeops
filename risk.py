@@ -9,6 +9,7 @@ and raises an alert for each breach:
   daily_drawdown        equity down more than MAX_DAILY_DRAWDOWN_PCT since the last snapshot
   unknown_position      a position outside the strategy's universe (bought by hand, or a
                         symbol changed by a corporate action)
+  failed_orders         any order rejected, errored or never received by the broker today
 
     python3 risk.py            # live (Alpaca paper)
     python3 risk.py --mock     # against the mock broker
@@ -43,6 +44,13 @@ def evaluate(conn, positions: list[dict], account: dict, today: str) -> list[tup
         if p["symbol"] not in config.UNIVERSE:
             found.append(("unknown_position", "WARN",
                           f"{p['symbol']} ({p['qty']:g} shares, ${mv:,.2f}) is outside the strategy universe"))
+
+    rejected = conn.execute(
+        "SELECT COUNT(*) FROM orders WHERE trade_date = ? AND status IN ('rejected', 'error', 'not_sent')",
+        (today,)).fetchone()[0]
+    if rejected:
+        found.append(("failed_orders", "CRIT",
+                      f"{rejected} order(s) rejected or failed today; check the events log"))
 
     n_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE trade_date = ?", (today,)).fetchone()[0]
     if n_orders > config.MAX_ORDERS_PER_DAY:

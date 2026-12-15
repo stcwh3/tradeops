@@ -8,7 +8,7 @@ a written record of every incident.
 The strategy is deliberately simple. **The project is the operations layer around it:** knowing
 exactly what the system did, catching it when it is wrong, and recovering cleanly.
 
-## Status (as of 2026-12-14)
+## Status (as of 2026-12-15)
 
 | Area | State |
 |---|---|
@@ -20,9 +20,9 @@ exactly what the system did, catching it when it is wrong, and recovering cleanl
 | Post-trade risk checks (exposure, per-name, order rate, drawdown, unknown positions) | **Done**, covered by tests |
 | Alerts to phone, plus a heartbeat for missed runs | **Done**, covered by tests |
 | Nightly reconciliation against the broker | **Done**, covered by tests; runs at 16:30 ET |
-| Failure drills and runbooks | Planned |
+| Failure drills and runbooks | **Done**: 7 drills, all passing ([results](drills/LAST_RUN.md)); a [runbook](runbooks/README.md) for each |
 
-**Track record:** 4 trading days, 11 orders (7 buys, 4 sells), 100% filled, 0 errors.
+**Track record:** 5 trading days, 13 orders (8 buys, 5 sells), 100% filled, 0 errors.
 
 Incidents so far: **2**, both resolved. See [INCIDENTS.md](INCIDENTS.md).
 
@@ -67,6 +67,13 @@ flowchart LR
   breaks the run that raised it.
 - **Failures are recorded, not swallowed.** A broker outage marks each affected order `error`, writes an
   ERROR event and lets the run finish, so the record shows exactly what failed.
+- **"Error" doesn't mean "didn't happen".** A broker can accept an order and the reply can still be
+  lost. So `error` orders are looked up by id on every sync: if the broker has them, their real status
+  is recorded; only orders the broker confirms it never received become `not_sent` and are retried,
+  under a new id (`-r1`), so a retry can never duplicate a live order.
+- **Every failure mode is rehearsed.** `drills/run_drills.py` breaks the system seven ways against the
+  mock broker (outage, lost reply, rejections, missed run, duplicate run, crash mid-submit, unexpected
+  position) and checks each is caught. Each has a runbook in `runbooks/`.
 - **Everything lands in SQL.** Incidents are reconstructed with queries rather than by searching logs.
 - **Test and production are isolated.** Mock runs use their own database (see INC-1).
 
@@ -88,12 +95,15 @@ so trading never depends on a laptop being awake.
 
 ## Known gaps
 
-Listed on purpose; each is scheduled for the failure-drill phase.
+Listed on purpose.
 
-- An order marked `error` might actually be live at the broker if the connection dropped after the
-  broker accepted it. The sync treats `error` as final, so it is never re-checked. Fix: treat `error`
-  as "unknown" and confirm with the broker on the next sync.
-- A re-run after an outage will not retry `error` orders, because the duplicate check sees their IDs.
+- **Alerts go to a phone only if `NTFY_TOPIC` is set.** Otherwise they're stored in SQL and the log,
+  where nobody is paged.
+- **No market calendar yet.** Holidays are handled by asking the broker whether the market is open; there
+  is no calendar for Tokyo or Hong Kong sessions.
+- **Fixed in the drill phase:** an order marked `error` could really be live at the broker, and a re-run
+  after an outage couldn't retry orders the broker never got. Error orders are now re-checked on every
+  sync, and only orders the broker confirms it never received (`not_sent`) are retried (drills 1 and 2).
 
 ## Quick start (macOS, Python 3.9+)
 
@@ -129,6 +139,8 @@ python3 report.py            # daily ops report
 | `test_bot.py` | Tests for idempotency, the pre-trade guard, rejections and broker outages |
 | `test_risk.py` | Tests for every risk rule, alert de-duplication and the heartbeat |
 | `test_recon.py` | Tests for break types, acknowledgments and corporate-action explanations |
+| `drills/run_drills.py` | Seven failure drills against the mock broker; results in `drills/LAST_RUN.md` |
+| `runbooks/` | What to do when each failure happens for real |
 | `INCIDENTS.md` | Postmortems for every incident |
 
 ## Roadmap
@@ -142,4 +154,4 @@ python3 report.py            # daily ops report
 - [x] Nightly reconciliation against the broker, explaining breaks with corporate-action predictions
 - [ ] Exchange calendars for Tokyo and Hong Kong sessions
 - [ ] Flask status dashboard
-- [ ] Failure drills with a runbook for each
+- [x] Failure drills with a runbook for each

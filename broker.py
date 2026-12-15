@@ -62,6 +62,15 @@ class AlpacaBroker:
     def get_order(self, client_order_id: str) -> dict:
         return self._to_dict(self.trading.get_order_by_client_id(client_order_id))
 
+    def find_order(self, client_order_id: str) -> dict | None:
+        """The order, or None if the broker has no order with this id. Other errors are raised."""
+        try:
+            return self.get_order(client_order_id)
+        except Exception as exc:
+            if getattr(exc, "status_code", None) == 404 or "not found" in str(exc).lower():
+                return None
+            raise
+
     @staticmethod
     def _to_dict(o) -> dict:
         return {
@@ -80,6 +89,8 @@ class MockBroker:
     Failure injection for the Day 8 drills, via the MOCK_FAIL environment variable:
         MOCK_FAIL=reject   -> every order comes back 'rejected'
         MOCK_FAIL=raise    -> submit_market_order raises ConnectionError
+        MOCK_FAIL=raise_after_send -> the order IS accepted and filled, then the reply is lost
+                              (ConnectionError): the case where "error" may really be live
     """
 
     START_PRICES = {"SPY": 600.0, "QQQ": 520.0, "IWM": 230.0, "DIA": 440.0, "TLT": 90.0}
@@ -176,9 +187,16 @@ class MockBroker:
 
         self.state["orders"][client_order_id] = order
         self._save()
+        if mode == "raise_after_send":
+            raise ConnectionError("MockBroker: order accepted, then the connection dropped")
         return order
 
     def get_order(self, client_order_id: str) -> dict:
         if client_order_id not in self.state["orders"]:
             raise KeyError(f"order not found: {client_order_id}")
         return self.state["orders"][client_order_id]
+
+    def find_order(self, client_order_id: str) -> dict | None:
+        if os.environ.get("MOCK_FAIL", "") == "raise":
+            raise ConnectionError("MockBroker: simulated connection failure")
+        return self.state["orders"].get(client_order_id)

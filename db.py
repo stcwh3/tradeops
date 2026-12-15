@@ -6,7 +6,9 @@ from pathlib import Path
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
 # Order statuses after which nothing more will happen at the broker.
-TERMINAL_STATUSES = {"filled", "canceled", "expired", "rejected", "blocked", "error"}
+# "error" is NOT final: a submit can fail after the broker already accepted the order, so error
+# orders are re-checked on every sync. "not_sent" means the broker confirmed it never got the order.
+TERMINAL_STATUSES = {"filled", "canceled", "expired", "rejected", "blocked", "not_sent"}
 
 
 def now() -> str:
@@ -103,4 +105,10 @@ def snapshot_positions(conn, positions: list[dict]) -> None:
            VALUES (?, ?, ?, ?, ?)""",
         [(ts, p["symbol"], p["qty"], p.get("market_value"), p.get("avg_entry_price")) for p in positions],
     )
+    conn.commit()
+
+
+def mark_order_status(conn, client_order_id: str, status: str) -> None:
+    conn.execute("UPDATE orders SET status = ?, updated_at = ? WHERE client_order_id = ?",
+                 (status, now(), client_order_id))
     conn.commit()
